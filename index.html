@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>World clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* dark is the default; a light Notion page switches it by itself */
+  :root {
+    --time: #acc095;
+    --label: #8e9a88;
+    --date: #767676;
+    --rule: #2f3d34;
+    --sun: #d8c68f;
+    --moon: #c3c8cf;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not(.dark) {
+      --time: #4f6b43;
+      --label: #6b7a66;
+      --date: #8a8a8a;
+      --rule: #dfe3dc;
+      --sun: #b39445;
+      --moon: #7c8896;
+    }
+  }
+  :root.light {
+    --time: #4f6b43;
+    --label: #6b7a66;
+    --date: #8a8a8a;
+    --rule: #dfe3dc;
+    --sun: #b39445;
+    --moon: #7c8896;
+  }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Pixelify Sans', ui-monospace, Menlo, monospace;
+  }
+  .row { display: flex; width: 100%; }
+  .city {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0.4em; padding: 0.3em 0.4em;
+  }
+  .lines .city + .city { border-left: 2px dashed var(--rule); }
+  .top {
+    display: flex; align-items: center; gap: 0.5em;
+    color: var(--label); font-size: clamp(10px, 2.1vw, 14px);
+    letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap;
+  }
+  .icon { width: 1.15em; height: 1.15em; shape-rendering: crispEdges; flex: none; }
+  .time {
+    color: var(--time); font-weight: 500; line-height: 1; white-space: nowrap;
+    font-size: clamp(20px, 5.6vw, 40px);
+  }
+  .ampm { font-size: 0.42em; margin-left: 0.18em; letter-spacing: 0.05em; }
+  .date { color: var(--date); font-size: clamp(9px, 1.8vw, 12px); letter-spacing: 0.06em; white-space: nowrap; }
+  /* one line per city when the embed is short */
+  .inline .city { flex-direction: row; justify-content: center; gap: 0.9em; padding: 0 0.4em; }
+  .inline .top { font-size: clamp(10px, 1.1vw, 13px); }
+  .inline .time { font-size: clamp(16px, 2.2vw, 26px); }
+  .inline .date { font-size: clamp(9px, 1vw, 12px); }
+</style>
+</head>
+<body>
+<div class="row" id="row" role="group" aria-label="World clock"></div>
+<script>
+  // Cities can be changed in the link: ?c=India:Asia/Kolkata,Singapore:Asia/Singapore,London:Europe/London
+  // Optional: &theme=light or &theme=dark to fix the colours, &lines for dividers, &stack to never use one line.
+  const params = new URLSearchParams(location.search);
+  const root = document.documentElement;
+  const theme = params.get('theme');
+  if (theme === 'light' || theme === 'dark') { root.classList.add(theme); root.style.colorScheme = theme; }
+  if (params.has('lines')) root.classList.add('lines');
+  const cities = (params.get('c') || 'India:Asia/Kolkata,Singapore:Asia/Singapore,London:Europe/London')
+    .split(',').map(s => { const i = s.indexOf(':'); return {name: s.slice(0, i), tz: s.slice(i + 1)}; })
+    .filter(c => c.name && c.tz);
+
+  const SUN = [
+    '....#....',
+    '.#.....#.',
+    '...###...',
+    '..#####..',
+    '#.#####.#',
+    '..#####..',
+    '...###...',
+    '.#.....#.',
+    '....#....'
+  ];
+  const MOON = [
+    '...####..',
+    '..###....',
+    '.###.....',
+    '.###.....',
+    '.###.....',
+    '.###.....',
+    '.###.....',
+    '..###....',
+    '...####..'
+  ];
+  const pixelIcon = (map, colour) => {
+    let rects = '';
+    map.forEach((line, y) => [...line].forEach((ch, x) => {
+      if (ch === '#') rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+    }));
+    return `<svg class="icon" viewBox="0 0 9 9" fill="${colour}" aria-hidden="true">${rects}</svg>`;
+  };
+
+  const row = document.getElementById('row');
+  const cells = cities.map(c => {
+    const el = document.createElement('div');
+    el.className = 'city';
+    el.innerHTML = '<div class="top"><span class="ic"></span><span class="nm"></span></div>' +
+                   '<div class="time"><span class="hm"></span><span class="ampm"></span></div>' +
+                   '<div class="date"></div>';
+    el.querySelector('.nm').textContent = c.name;
+    row.appendChild(el);
+    return {c, el, fmtT: new Intl.DateTimeFormat('en-GB', {timeZone: c.tz, hour: 'numeric', minute: '2-digit', hour12: true}),
+            fmtH: new Intl.DateTimeFormat('en-GB', {timeZone: c.tz, hour: 'numeric', hour12: false}),
+            fmtD: new Intl.DateTimeFormat('en-GB', {timeZone: c.tz, weekday: 'short', day: 'numeric', month: 'short'}),
+            lastIcon: ''};
+  });
+
+  function render() {
+    const now = new Date();
+    const css = getComputedStyle(root);
+    for (const k of cells) {
+      const parts = k.fmtT.formatToParts(now);
+      const get = t => (parts.find(p => p.type === t) || {}).value || '';
+      k.el.querySelector('.hm').textContent = get('hour') + ':' + get('minute');
+      k.el.querySelector('.ampm').textContent = get('dayPeriod').toLowerCase().replace(/\./g, '');
+      k.el.querySelector('.date').textContent = k.fmtD.format(now).replace(',', '');
+      const h = parseInt(k.fmtH.format(now), 10) % 24;
+      const day = h >= 6 && h < 18;
+      const key = (day ? 'sun' : 'moon') + css.getPropertyValue('--sun');
+      if (k.lastIcon !== key) {
+        k.el.querySelector('.ic').innerHTML = pixelIcon(day ? SUN : MOON, css.getPropertyValue(day ? '--sun' : '--moon').trim());
+        k.lastIcon = key;
+      }
+      k.el.setAttribute('aria-label', k.c.name + ' ' + k.el.querySelector('.time').textContent + ', ' + k.el.querySelector('.date').textContent);
+    }
+  }
+  const fit = () => root.classList.toggle('inline', innerHeight < 84 && !params.has('stack'));
+  fit();
+  render();
+  setInterval(render, 10000);
+  addEventListener('resize', fit);
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', render);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+</script>
+</body>
+</html>

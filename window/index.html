@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Window</title>
+<!-- A sleeping cat on top of a pixel window, for my Notion board.
+     Cat: the "cat" Notion widget by anthonytedja (github.com/anthonytedja/notion), embedded as is; click it.
+     Picture: a GIF from GIPHY. -->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  .cat { position: relative; flex: none; margin: 0 auto; overflow: hidden; }
+  .cat iframe { position: absolute; left: 0; border: 0; }
+  .win { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 4px; }
+  .win img { position: absolute; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<div class="cat" id="cat"></div>
+<div class="win" id="win"></div>
+<script>
+  // Optional link settings: ?pic=<GIPHY id>&fx=<x>&fy=<y> (the point of the GIF to keep in view),
+  // &catw=<px> (cat width), &nocat to leave the cat out.
+  const params = new URLSearchParams(location.search);
+  const pic = /^[A-Za-z0-9]+$/.test(params.get('pic') || '') ? params.get('pic') : 'kjETcOXKdbYLS';
+  const fx = parseFloat(params.get('fx')) || 182, fy = parseFloat(params.get('fy')) || 235;
+  const catW = Math.min(256, Math.max(60, parseFloat(params.get('catw')) || 108));
+  const catEl = document.getElementById('cat'), winEl = document.getElementById('win');
+
+  if (params.has('nocat')) {
+    catEl.remove();
+  } else {
+    // The cat page has a 40px top margin and draws the cat in a square GIF whose body ends 333/398 of the way down.
+    // The box leaves room above the cat for the heart it shows when clicked.
+    const box = Math.round(catW * 2 / 3);
+    const f = document.createElement('iframe');
+    f.src = 'https://anthonytedja.github.io/notion/cat/';
+    f.title = 'Sleepy cat';
+    f.referrerPolicy = 'no-referrer';
+    f.style.width = catW + 'px';
+    f.style.height = (catW + 80) + 'px';
+    f.style.top = Math.round(box - (40 + 333 * catW / 398)) + 'px';
+    catEl.style.width = catW + 'px';
+    catEl.style.height = box + 'px';
+    catEl.appendChild(f);
+  }
+
+  const img = new Image();
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.src = 'https://media.giphy.com/media/' + pic + '/giphy.gif';
+  winEl.appendChild(img);
+  function fit() {
+    const w = winEl.clientWidth, h = winEl.clientHeight;
+    const nw = img.naturalWidth || 320, nh = img.naturalHeight || 480;
+    const s = Math.max(1, w / nw, h / nh);      // never shrink the pixel art; grow only to cover
+    const iw = Math.round(nw * s), ih = Math.round(nh * s);
+    const clamp = (v, lo) => Math.min(0, Math.max(lo, v));
+    img.style.width = iw + 'px';
+    img.style.height = ih + 'px';
+    img.style.left = clamp(Math.round(w / 2 - fx * s), w - iw) + 'px';
+    img.style.top = clamp(Math.round(h / 2 - fy * s), h - ih) + 'px';
+  }
+  img.addEventListener('load', fit);
+  addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>

@@ -8,25 +8,29 @@
 <title>Window</title>
 <!-- A sleeping cat on top of a pixel window, for my Notion board.
      Cat: the "cat" Notion widget by anthonytedja (github.com/anthonytedja/notion), embedded as is; click it.
-     Picture: a GIF from GIPHY. -->
+     Pictures: GIFs from GIPHY: the rainy room "Storm Apartment", and kaijupxl's hills by day, at dusk and at night.
+     The window follows the weather where you are (Open-Meteo, no key needed). -->
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   body { display: flex; flex-direction: column; }
   .cat { position: relative; flex: none; margin: 0 auto; overflow: hidden; }
   .cat iframe { position: absolute; left: 0; border: 0; }
   .win { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 4px; }
-  .win img { position: absolute; image-rendering: pixelated; }
+  .win img { position: absolute; image-rendering: pixelated; opacity: 0; transition: opacity 0.8s ease, filter 0.8s ease; }
+  .win img.on { opacity: 1; }
+  .win.grey img { filter: saturate(0.45) contrast(0.85); }   /* cloudy or foggy */
 </style>
 </head>
 <body>
 <div class="cat" id="cat"></div>
 <div class="win" id="win"></div>
 <script>
-  // Optional link settings: ?pic=<GIPHY id>&fx=<x>&fy=<y> (the point of the GIF to keep in view),
-  // &catw=<px> (cat width), &nocat to leave the cat out.
+  // Optional link settings:
+  //   ?pic=<GIPHY id>&fx=<x>&fy=<y>   one fixed picture (fx, fy = the point of the GIF to keep in view)
+  //   ?at=<lat>,<lon>                 weather for that place (default: the place your time zone points to)
+  //   ?scene=rain|day|dusk|night      show one scene (to try them out); add &grey for the cloudy look
+  //   &catw=<px> (cat width), &nocat to leave the cat out.
   const params = new URLSearchParams(location.search);
-  const pic = /^[A-Za-z0-9]+$/.test(params.get('pic') || '') ? params.get('pic') : 'kjETcOXKdbYLS';
-  const fx = parseFloat(params.get('fx')) || 182, fy = parseFloat(params.get('fy')) || 235;
   const catW = Math.min(256, Math.max(60, parseFloat(params.get('catw')) || 108));
   const catEl = document.getElementById('cat'), winEl = document.getElementById('win');
 
@@ -48,12 +52,47 @@
     catEl.appendChild(f);
   }
 
-  const img = new Image();
-  img.alt = '';
-  img.referrerPolicy = 'no-referrer';
-  img.src = 'https://media.giphy.com/media/' + pic + '/giphy.gif';
-  winEl.appendChild(img);
-  function fit() {
+  // Each scene: GIPHY id + the point to keep in view.
+  const SCENES = {
+    rain:  {id: 'kjETcOXKdbYLS', fx: 182, fy: 235},        // Storm Apartment
+    day:   {id: 'psMRkyebow9sxR6Ug1', fx: 168, fy: 126},   // hills, sun
+    dusk:  {id: 'KMU5VBKSCUiJIkEu3g', fx: 330, fy: 126},   // the same hills at dusk, moon
+    night: {id: 'HRXnPYf10Zx0wz4alF', fx: 330, fy: 126}    // the same hills at night, moon
+  };
+  const fixedId = /^[A-Za-z0-9]+$/.test(params.get('pic') || '') ? params.get('pic') : '';
+  const fixed = fixedId ? {id: fixedId, fx: parseFloat(params.get('fx')) || 182, fy: parseFloat(params.get('fy')) || 235} : null;
+  const forced = SCENES[params.get('scene')] ? params.get('scene') : '';
+
+  // Where the weather comes from: ?at=lat,lon, else the time zone of this computer.
+  const PLACES = {
+    'Asia/Kolkata': [28.61, 77.21], 'Asia/Calcutta': [28.61, 77.21], 'Asia/Singapore': [1.35, 103.82],
+    'Europe/London': [51.51, -0.13], 'America/New_York': [40.71, -74.01], 'America/Los_Angeles': [34.05, -118.24],
+    'Asia/Tokyo': [35.68, 139.69], 'Asia/Hong_Kong': [22.32, 114.17], 'Asia/Shanghai': [31.23, 121.47],
+    'Asia/Dubai': [25.2, 55.27], 'Australia/Sydney': [-33.87, 151.21], 'Europe/Paris': [48.86, 2.35]
+  };
+  const atParam = (params.get('at') || '').split(',').map(Number);
+  const at = atParam.length === 2 && atParam.every(Number.isFinite) ? atParam
+           : PLACES[Intl.DateTimeFormat().resolvedOptions().timeZone] || null;
+
+  const KEY = 'wx-window:' + (at ? at.join(',') : '');
+  let wx = null;                       // {code, rise, set, t}
+  try { wx = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+
+  const rainy = c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95;
+  function sceneName() {
+    if (forced) return forced;
+    const now = Date.now();
+    if (wx && now - wx.t < 3 * 3600e3) {
+      if (rainy(wx.code)) return 'rain';
+      if (now < wx.rise || now >= wx.set) return 'night';
+      if (now >= wx.set - 45 * 60e3 || now < wx.rise + 30 * 60e3) return 'dusk';
+      return 'day';
+    }
+    const h = new Date().getHours();     // no weather: go by the clock
+    return h >= 6 && h < 18 ? 'day' : 'night';
+  }
+
+  function fit(img) {
     const w = winEl.clientWidth, h = winEl.clientHeight;
     const nw = img.naturalWidth || 320, nh = img.naturalHeight || 480;
     const s = Math.max(1, w / nw, h / nh);      // never shrink the pixel art; grow only to cover
@@ -61,12 +100,64 @@
     const clamp = (v, lo) => Math.min(0, Math.max(lo, v));
     img.style.width = iw + 'px';
     img.style.height = ih + 'px';
-    img.style.left = clamp(Math.round(w / 2 - fx * s), w - iw) + 'px';
-    img.style.top = clamp(Math.round(h / 2 - fy * s), h - ih) + 'px';
+    img.style.left = clamp(Math.round(w / 2 - img.dataset.fx * s), w - iw) + 'px';
+    img.style.top = clamp(Math.round(h / 2 - img.dataset.fy * s), h - ih) + 'px';
   }
-  img.addEventListener('load', fit);
-  addEventListener('resize', fit);
-  fit();
+
+  let shown = '';
+  function show(s, grey) {
+    winEl.classList.toggle('grey', grey);
+    if (s.id === shown) return;
+    shown = s.id;
+    const img = new Image();
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.dataset.fx = s.fx;
+    img.dataset.fy = s.fy;
+    img.onerror = () => { if (shown === s.id) shown = ''; };   // try again on the next update
+    img.onload = () => {
+      if (shown !== s.id) return;               // a newer scene was asked for meanwhile
+      winEl.appendChild(img);
+      fit(img);
+      void img.offsetWidth;                     // lay it out at opacity 0 first, so it fades in
+      img.classList.add('on');
+      for (const old of winEl.querySelectorAll('img')) if (old !== img) setTimeout(() => old.remove(), 900);
+    };
+    img.src = 'https://media.giphy.com/media/' + s.id + '/giphy.gif';
+  }
+  function update() {
+    const name = sceneName();
+    const dull = c => c === 3 || c === 45 || c === 48;             // overcast or fog
+    const grey = params.has('grey') ||
+      (!fixed && !forced && name !== 'rain' && !!wx && Date.now() - wx.t < 3 * 3600e3 && dull(wx.code));
+    show(fixed || SCENES[name], grey);
+  }
+
+  async function getWeather() {
+    if (!at || fixed || forced) return;
+    try {
+      const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + at[0] + '&longitude=' + at[1] +
+                            '&current=weather_code&daily=sunrise,sunset&timezone=auto&forecast_days=1');
+      const d = await r.json();
+      const off = (d.utc_offset_seconds || 0) * 1000;
+      wx = {code: d.current.weather_code, rise: Date.parse(d.daily.sunrise[0] + 'Z') - off,
+            set: Date.parse(d.daily.sunset[0] + 'Z') - off, t: Date.now()};
+      try { localStorage.setItem(KEY, JSON.stringify(wx)); } catch (e) {}
+    } catch (e) { /* keep the last reading */ }
+    update();
+  }
+
+  // Show something at once only if a recent reading is saved; otherwise wait briefly for the weather.
+  if (fixed || forced || !at || (wx && Date.now() - wx.t < 30 * 60e3)) update();
+  else setTimeout(() => { if (!shown) update(); }, 1500);
+  getWeather();
+  setInterval(getWeather, 15 * 60e3);
+  setInterval(update, 60e3);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (!wx || Date.now() - wx.t > 15 * 60e3) getWeather(); else update();
+  });
+  addEventListener('resize', () => winEl.querySelectorAll('img').forEach(fit));
 </script>
 </body>
 </html>

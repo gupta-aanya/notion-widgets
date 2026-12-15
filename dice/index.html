@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Dice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* same colours as the clock: dark by default, light pages switch it */
+  :root {
+    --die: #acc095;
+    --label: #8e9a88;
+    --dim: #767676;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not(.dark) {
+      --die: #4f6b43;
+      --label: #6b7a66;
+      --dim: #8a8a8a;
+    }
+  }
+  :root.light {
+    --die: #4f6b43;
+    --label: #6b7a66;
+    --dim: #8a8a8a;
+  }
+  :root.dark {
+    --die: #acc095;
+    --label: #8e9a88;
+    --dim: #767676;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: transparent;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-family: "Pixelify Sans", ui-monospace, monospace;
+    -webkit-font-smoothing: none;
+    user-select: none;
+  }
+  .die {
+    box-sizing: border-box;
+    width: 88px;
+    height: 88px;
+    padding: 12px;
+    border: 4px solid var(--die);
+    border-radius: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    place-items: center;
+    cursor: pointer;
+    outline: none;
+  }
+  .die:focus-visible {
+    box-shadow: 0 0 0 3px var(--dim);
+  }
+  .pip {
+    width: 12px;
+    height: 12px;
+    background: var(--die);
+    visibility: hidden;
+  }
+  .pip.on { visibility: visible; }
+  .num {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    color: var(--die);
+    font-size: 34px;
+    font-weight: 500;
+  }
+  .label {
+    min-height: 20px;
+    max-width: 92vw;
+    color: var(--label);
+    font-size: 16px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .label.idle { color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="die" id="die" role="button" tabindex="0" aria-label="Roll the dice"></div>
+<div class="label idle" id="label" aria-live="polite">roll</div>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var theme = params.get('theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.classList.add(theme);
+
+  // pip positions on a 3x3 grid, cells 0-8
+  var FACES = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8]
+  };
+  var die = document.getElementById('die');
+  var label = document.getElementById('label');
+  var rolling = false;
+
+  // the list lives in the #fragment, so it never reaches the server
+  function items() {
+    var raw = decodeURIComponent(location.hash.replace(/^#/, ''));
+    return raw.split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function sides() {
+    var n = items().length;
+    return n > 0 ? n : 6;
+  }
+  function draw(v) {
+    die.textContent = '';
+    if (v <= 6) {
+      var on = FACES[v];
+      for (var i = 0; i < 9; i++) {
+        var p = document.createElement('div');
+        p.className = 'pip' + (on.indexOf(i) >= 0 ? ' on' : '');
+        die.appendChild(p);
+      }
+    } else {
+      var s = document.createElement('div');
+      s.className = 'num';
+      s.textContent = String(v);
+      die.appendChild(s);
+    }
+  }
+  function rand(n) {
+    var a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return (a[0] % n) + 1;
+  }
+  function settle(v) {
+    draw(v);
+    var list = items();
+    label.classList.remove('idle');
+    label.textContent = list.length ? v + ' · ' + list[v - 1] : String(v);
+    rolling = false;
+  }
+  function roll() {
+    if (rolling) return;
+    rolling = true;
+    var n = sides();
+    var final = rand(n);
+    var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { settle(final); return; }
+    var t = 0;
+    var spin = setInterval(function () {
+      draw(rand(n));
+      if (++t >= 8) { clearInterval(spin); settle(final); }
+    }, 70);
+  }
+  die.addEventListener('click', roll);
+  die.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); roll(); }
+  });
+  window.addEventListener('hashchange', function () {
+    label.className = 'label idle';
+    label.textContent = 'roll';
+    draw(Math.min(sides(), 6));
+  });
+  draw(Math.min(sides(), 5));
+})();
+</script>
+</body>
+</html>
